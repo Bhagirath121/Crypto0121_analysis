@@ -6,48 +6,73 @@
 <meta name="claude:search" content="A trading chart analysis app. Load a CSV of price data to see candlesticks, volume, moving averages, RSI, MACD and a simple crossover backtest. Starts with made-up sample data.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
-/* Layout: header, controls, stacked chart panes, then readout tiles */
-:root{--bg:#f5f7fa;--panel:#fff;--fg:#14202e;--mut:#5d6b7c;--line:#dde3ea;--up:#08805c;--down:#c8364b;--a:#2463c9;--b:#b26a00;--sans:system-ui,sans-serif;--mono:ui-monospace,Menlo,monospace}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e141c;--panel:#151d28;--fg:#e6edf5;--mut:#93a1b3;--line:#263242;--up:#35c796;--down:#f2667a;--a:#6ea8ff;--b:#e7a53d;color-scheme:dark}}
-:root[data-theme="dark"]{--bg:#0e141c;--panel:#151d28;--fg:#e6edf5;--mut:#93a1b3;--line:#263242;--up:#35c796;--down:#f2667a;--a:#6ea8ff;--b:#e7a53d;color-scheme:dark}
-body{background:var(--bg);color:var(--fg);font-family:var(--sans);padding:16px;max-width:960px;margin:auto}
-h1{font-size:22px;margin:0}p{color:var(--mut);margin:4px 0 12px}
-.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
-button,select,input:not([type=file]),.file{font:inherit;background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:7px 12px;cursor:pointer}
-button[aria-pressed="true"]{border-color:var(--a);color:var(--a)}
-input[type=file]{max-width:100%}
-#read{font:12px var(--mono);min-height:34px;color:var(--mut)}
-canvas{display:block;width:100%;background:var(--panel);border:1px solid var(--line);border-radius:6px;margin-bottom:8px;touch-action:pan-y}
-.tiles{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
-.t{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:10px;min-width:0}
-.t span{display:block;color:var(--mut);font-size:12px}.t b{font:600 16px var(--mono)}
-@media(min-width:640px){.tiles{grid-template-columns:repeat(4,1fr)}}
-#msg{color:var(--down)}
+:root{--bg:#0b0f16;--panel:#121925;--panel2:#1a2333;--fg:#e8eef7;--mut:#8b9ab0;--line:#222d40;--up:#22c58b;--down:#f6566b;--a:#4c8dff;--b:#f0a93b;--mono:ui-monospace,Menlo,Consolas,monospace;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:calc(env(safe-area-inset-top,0px) + 10px) 16px 10px;display:flex;gap:12px;align-items:center}
+h1{font-size:17px;margin:0;white-space:nowrap}h1 i{color:var(--a);font-style:normal}
+header form{margin-left:auto;display:flex;gap:6px;min-width:0}
+button,select,input:not([type=file]){font:inherit;background:var(--panel2);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:8px 12px;min-width:0}
+button{cursor:pointer}:focus-visible{outline:2px solid var(--a);outline-offset:1px}
+button[aria-pressed="true"]{background:var(--a);border-color:var(--a);color:#fff}
+#sym{width:130px}
+main{max-width:1200px;margin:auto;padding:12px 16px calc(80px + env(safe-area-inset-bottom,0px));display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+section{min-width:0}
+.bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:8px}
+p{color:var(--mut);margin:4px 0 10px;font-size:12px}
+.quote{display:flex;align-items:baseline;flex-wrap:wrap;gap:10px;margin-bottom:6px}
+.quote strong{font-size:18px}.quote b{font:600 28px var(--mono)}.quote em{font:600 14px var(--mono);font-style:normal}
+.row{display:grid;grid-template-columns:1fr auto 78px;gap:10px;align-items:center;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:11px 4px}
+.row small{display:block;color:var(--mut);font-size:11px}.row .px{font:600 14px var(--mono);text-align:right}
+.chg{font:600 12px var(--mono);text-align:center;padding:6px 0;border-radius:6px;color:#06110c;background:var(--up)}
+.chg.neg{background:var(--down);color:#1d0509}
+.row.on{background:var(--panel)}
+#list{min-height:120px}
+#filter{width:100%;margin-bottom:8px}
+#read{font:11px var(--mono);min-height:34px;color:var(--mut)}
+canvas{display:block;width:100%;background:var(--panel);border:1px solid var(--line);border-radius:10px;margin-bottom:8px;touch-action:pan-y}
+.t{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;min-width:0}
+.t span{display:block;color:var(--mut);font-size:12px}.t b{font:600 15px var(--mono)}
+.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:8px}
+input[type=file]{max-width:100%}#msg{color:var(--down)}
+nav{position:fixed;bottom:0;left:0;right:0;z-index:5;display:grid;grid-template-columns:1fr 1fr;gap:8px;background:var(--bg);border-top:1px solid var(--line);padding:8px 16px calc(8px + env(safe-area-inset-bottom,0px))}
+@media(max-width:899px){body[data-view=chart] #market,body[data-view=markets] #chart{display:none}}
+@media(min-width:900px){main{grid-template-columns:320px minmax(0,1fr)}nav{display:none}#list{max-height:calc(100vh - 210px);overflow:auto}}
 </style>
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
 <meta name="theme-color" content="#0e141c">
 </head>
-<body>
-<h1>Chart Desk</h1>
+<body data-view="markets">
+<header><h1>Chart<i>Desk</i></h1>
+<form id="find"><input id="sym" list="coins" value="BTC" aria-label="Coin, for example BTC or DOGE" placeholder="Search coin" autocapitalize="characters" autocomplete="off" spellcheck="false"><datalist id="coins"></datalist><button id="go">Show</button></form></header>
+<main>
+<section id="market" aria-label="Markets">
+<div class="bar" id="tabs"></div>
+<input id="filter" aria-label="Filter the coin list" placeholder="Filter list, e.g. DOGE" autocomplete="off">
+<p id="mnote">Loading coins…</p>
+<div id="list"></div>
+</section>
+<section id="chart" aria-label="Chart and analysis">
+<div class="quote"><strong id="qn">Sample</strong><b id="qp"></b><em id="qc"></em></div>
 <p id="src">Showing made-up sample data, not a real market.</p>
-<div class="bar"><input id="sym" list="coins" value="BTC" aria-label="Coin, for example BTC or PEPE" placeholder="Coin e.g. PEPE" autocapitalize="characters" autocomplete="off" spellcheck="false" size="10"><datalist id="coins"><option value="BTC"><option value="ETH"><option value="SOL"></datalist>
-<select id="tf" aria-label="Timeframe"><option>15m</option><option>1h</option><option>4h</option><option selected>1d</option><option>1w</option></select>
-<button id="go">Show</button></div>
-<div class="bar"><label class="file">Load CSV <input type="file" id="f" accept=".csv,text/csv"></label></div>
-<p>CSV header: date,open,high,low,close,volume (oldest or newest first; dates as YYYY-MM-DD).</p>
 <div id="msg" role="alert"></div>
-<div class="bar" id="rng"></div>
-<div class="bar"><button id="sma" aria-pressed="true">SMA 20</button><button id="ema" aria-pressed="true">EMA 50</button></div>
 <div class="t" id="sig" style="margin-bottom:8px"></div>
-<div class="t" id="an" style="margin-bottom:8px"></div>
+<div class="bar"><select id="tf" aria-label="Timeframe"><option>15m</option><option>1h</option><option>4h</option><option selected>1d</option><option>1w</option></select>
+<span class="bar" id="rng" style="margin:0"></span></div>
+<div class="bar"><button id="sma" aria-pressed="true">SMA 20</button><button id="ema" aria-pressed="true">EMA 50</button></div>
 <div id="read"></div>
 <canvas id="price" height="320"></canvas>
 <canvas id="vol" height="70"></canvas>
 <canvas id="rsi" height="100"></canvas>
 <canvas id="macd" height="100"></canvas>
+<div class="t" id="an" style="margin-bottom:8px"></div>
 <div class="tiles" id="tiles"></div>
-<p>Indicators describe past prices. They do not predict future ones, and this is not investment advice. The backtest charges an assumed 0.1% fee on each buy and sell, and ignores tax and slippage. Crypto is very volatile.</p>
+<div class="t"><span>Load your own CSV: date,open,high,low,close,volume</span><input type="file" id="f" accept=".csv,text/csv"></div>
+<p>Indicators and signals describe past prices and are not financial advice. The past result charges an assumed 0.1% fee on each buy and sell, and ignores tax and slippage.</p>
+</section>
+</main>
+<nav><button id="nm" aria-pressed="true">Markets</button><button id="nc" aria-pressed="false">Chart</button></nav>
 <script>
 const $=id=>document.getElementById(id);
 let D=[],N=120,hover=null,show={sma:1,ema:1},ind={};
@@ -67,7 +92,7 @@ const g=signal(i);if(g){if(!pos&&g.act==='BUY'){pos=true;trades++;eq*=.999}else 
 peak=Math.max(peak,eq);dd=Math.max(dd,1-eq/peak)}
 const end=D[Math.max(0,lastClosed())].c;return{ret:(eq-1)*100,hold:(end/D[0].c-1)*100,trades,dd:dd*100}}
 const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-function pane(id,label,lo,hi,fn){const cv=$(id),W=cv.clientWidth,H=+cv.dataset.h||(cv.dataset.h=cv.height,+cv.dataset.h),r=devicePixelRatio||1;
+function pane(id,label,lo,hi,fn){const cv=$(id),W=cv.clientWidth;if(!W)return;const H=+cv.dataset.h||(cv.dataset.h=cv.height,+cv.dataset.h),r=devicePixelRatio||1;
 cv.width=W*r;cv.height=H*r;cv.style.height=H+'px';const x=cv.getContext('2d');x.scale(r,r);
 const n=Math.min(N,D.length),start=D.length-n,pw=W-52,step=pw/n;if(hi==lo){const d=Math.abs(hi)*.01||1;hi+=d;lo-=d}
 const X=i=>(i-start+.5)*step,Y=v=>16+(hi-v)/(hi-lo)*(H-22);
@@ -112,7 +137,8 @@ L.push(c>hi?`Price is above the previous 20-candle high of ${P(hi)}.`:c<lo?`Pric
 if(avg)L.push(`Latest candle volume is ${(D[i].v/avg).toFixed(1)} times the 20-candle average.`)}
 if(e==null)L.push('This coin has too little history for a full trend reading on this timeframe.');
 $('an').innerHTML='<span>Analysis (describes past prices, not advice)</span>'+L.map(t=>`<div style="margin-top:6px">${t}</div>`).join('')}
-function load(rows){D=rows;hover=null;compute();tiles();showSignal();analyse();draw()}
+function quote(){const l=D[D.length-1],p=D[D.length-2]||l,ch=(l.c/p.c-1)*100;$('qn').textContent=isLive?shown.replace(/USDT$/,' / USDT'):'Sample data';$('qp').textContent=P(l.c);$('qc').textContent=(ch>=0?'+':'')+ch.toFixed(2)+'% this candle';$('qc').style.color=`var(${ch>=0?'--up':'--down'})`}
+function load(rows){D=rows;hover=null;compute();tiles();quote();showSignal();analyse();draw()}
 function parse(t){const L=t.replace(/^\uFEFF/,'').trim().split(/\r?\n/),split=l=>(l.match(/("[^"]*"|[^,]*)(,|$)/g)||[]).map(s=>s.replace(/,$/,'').replace(/"/g,'').trim());
 const h=split(L[0]).map(s=>s.toLowerCase()),k=['date','open','high','low','close','volume'].map(n=>h.indexOf(n));
 if(k.slice(0,5).some(x=>x<0))throw Error('The first line needs these columns: date, open, high, low, close.');
@@ -127,7 +153,6 @@ addEventListener('resize',draw);matchMedia('(prefers-color-scheme: dark)').addEv
 new MutationObserver(draw).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
 let isLive=false,req=0,shown='BTCUSDT';
 function typed(){let t=$('sym').value.toUpperCase().replace(/[^\p{L}\p{N}]/gu,'');if(!t)return'';return t.length>4&&t.endsWith('USDT')?t:t+'USDT'}
-fetch('https://data-api.binance.vision/api/v3/exchangeInfo?permissions=SPOT').then(r=>r.json()).then(j=>{$('coins').innerHTML=j.symbols.filter(x=>x.quoteAsset==='USDT'&&x.status==='TRADING').map(x=>`<option value="${x.baseAsset}">`).join('')}).catch(()=>{});
 const refresh=()=>live(true);
 async function live(quiet){quiet=quiet===true;const id=++req,sym=quiet?shown:typed()||shown,tf=$('tf').value;if(!quiet){$('msg').textContent='';$('src').textContent='Loading '+sym+'…'}
 try{const r=await fetch(`https://data-api.binance.vision/api/v3/klines?symbol=${sym}&interval=${tf}&limit=500`);if(r.status===400)throw Error('not found');if(!r.ok)throw Error('HTTP '+r.status);
@@ -135,8 +160,26 @@ const k=await r.json();if(id!==req)return;shown=sym;isLive=true;
 isLive=true;const at=hover;load(k.map(a=>({date:new Date(a[0]).toISOString().slice(0,16).replace('T',' '),o:+a[1],h:+a[2],l:+a[3],c:+a[4],v:+a[5]})));if(quiet&&at!=null){hover=at;draw()}$('msg').textContent='';
 $('src').textContent=`${sym} ${tf} from Binance, fetched ${new Date().toLocaleTimeString()}. Candle times are UTC; the last candle is still forming.`}
 catch(e){if(id!==req)return;if(e.message==='not found'){$('msg').textContent=sym+' was not found on Binance. Check the coin code.';$('src').textContent=isLive?'Still showing '+shown+' from Binance.':'Showing made-up sample data, not a real market.';return}if(quiet){$('msg').textContent='Update failed. Prices shown may be old.';return}isLive=false;load(sample());$('src').textContent='Showing made-up sample data, not a real market.';$('msg').textContent='Could not get live prices ('+e.message+'). Check your connection and tap Refresh.'}}
-$('go').onclick=$('sym').onchange=$('tf').onchange=()=>live();$('sym').onkeydown=e=>{if(e.key==='Enter')live()};$('sym').onfocus=e=>e.target.select();
-load(sample());live();
+$('tf').onchange=()=>live();$('find').onsubmit=e=>{e.preventDefault();view('chart');$('sym').blur();live()};$('sym').onfocus=e=>e.target.select();
+const MEME=['DOGE','SHIB','PEPE','FLOKI','BONK','WIF','MEME','BOME','NEIRO','PNUT','TRUMP'];
+const STABLE=['USDC','FDUSD','TUSD','USDP','DAI','EUR','USD1','USDE','BFUSD','XUSD','AEUR','EURI'];
+let coins=[],tab='Top',at='';
+const esc=t=>t.replace(/[&<>"]/g,'');
+function view(v){document.body.dataset.view=v;$('nm').setAttribute('aria-pressed',v==='markets');$('nc').setAttribute('aria-pressed',v==='chart');scrollTo(0,0);draw()}
+$('nm').onclick=()=>view('markets');$('nc').onclick=()=>view('chart');
+function list(){const q=$('filter').value.toUpperCase().trim();let a=coins;
+if(q)a=a.filter(c=>c.b.includes(q));else if(tab==='Meme')a=a.filter(c=>MEME.includes(c.b));else if(tab!=='Top')a=a.filter(c=>c.vol>1e6).sort((x,y)=>tab==='Gainers'?y.ch-x.ch:x.ch-y.ch);
+$('list').innerHTML=a.slice(0,100).map(c=>`<button class="row${c.b+'USDT'===shown?' on':''}" data-c="${esc(c.b)}"><span><b>${esc(c.b)}</b><small>Vol $${c.vol>=1e9?(c.vol/1e9).toFixed(1)+'B':(c.vol/1e6).toFixed(1)+'M'}</small></span><span class="px">${P(c.p)}</span><span class="chg${c.ch<0?' neg':''}">${c.ch>=0?'+':''}${c.ch.toFixed(2)}%</span></button>`).join('')||(coins.length?'<p>No coin matches.</p>':'')}
+async function market(){try{const r=await fetch('https://data-api.binance.vision/api/v3/ticker/24hr?type=MINI');if(!r.ok)throw Error();const j=await r.json();
+coins=j.filter(x=>x.symbol.endsWith('USDT')&&+x.quoteVolume>0&&Date.now()-x.closeTime<36e5).map(x=>({b:x.symbol.slice(0,-4),p:+x.lastPrice,ch:(x.lastPrice/x.openPrice-1)*100,vol:+x.quoteVolume})).filter(c=>!STABLE.includes(c.b)&&Number.isFinite(c.ch)).sort((x,y)=>y.vol-x.vol);
+at=new Date().toLocaleTimeString();$('mnote').textContent=`${coins.length} coins from Binance. Change over 24 hours, updated ${at}.`;
+$('coins').innerHTML=coins.map(c=>`<option value="${esc(c.b)}">`).join('');list()}
+catch(e){$('mnote').textContent=at?'Update failed. Prices are from '+at+'.':'Could not load the coin list. Check your connection; it retries every 30 seconds.'}}
+$('list').onclick=e=>{const b=e.target.closest('[data-c]');if(!b)return;$('sym').value=b.dataset.c;view('chart');live()};
+$('filter').oninput=list;
+for(const n of['Top','Gainers','Losers','Meme']){const b=document.createElement('button');b.textContent=n;b.setAttribute('aria-pressed',n===tab);b.onclick=()=>{tab=n;$('filter').value='';[...$('tabs').children].forEach(c=>c.setAttribute('aria-pressed',c===b));list()};$('tabs').append(b)}
+setInterval(()=>{if(!document.hidden)market()},30000);
+load(sample());live();market();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 setInterval(()=>{if(!document.hidden&&isLive)refresh()},30000);
 </script>
