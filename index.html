@@ -160,24 +160,38 @@ const k=await r.json();if(id!==req)return;shown=sym;isLive=true;
 isLive=true;const at=hover;load(k.map(a=>({date:new Date(a[0]).toISOString().slice(0,16).replace('T',' '),o:+a[1],h:+a[2],l:+a[3],c:+a[4],v:+a[5]})));if(quiet&&at!=null){hover=at;draw()}$('msg').textContent='';
 $('src').textContent=`${sym} ${tf} from Binance, fetched ${new Date().toLocaleTimeString()}. Candle times are UTC; the last candle is still forming.`}
 catch(e){if(id!==req)return;if(e.message==='not found'){$('msg').textContent=sym+' was not found on Binance. Check the coin code.';$('src').textContent=isLive?'Still showing '+shown+' from Binance.':'Showing made-up sample data, not a real market.';return}if(quiet){$('msg').textContent='Update failed. Prices shown may be old.';return}isLive=false;load(sample());$('src').textContent='Showing made-up sample data, not a real market.';$('msg').textContent='Could not get live prices ('+e.message+'). Check your connection and tap Refresh.'}}
-$('tf').onchange=()=>live();$('find').onsubmit=e=>{e.preventDefault();view('chart');$('sym').blur();live()};$('sym').onfocus=e=>e.target.select();
+$('tf').onchange=()=>{picks=null;scanNote='';live();if(tab==='Picks')scan()};$('find').onsubmit=e=>{e.preventDefault();view('chart');$('sym').blur();live()};$('sym').onfocus=e=>e.target.select();
 const MEME=['DOGE','SHIB','PEPE','FLOKI','BONK','WIF','MEME','BOME','NEIRO','PNUT','TRUMP'];
 const STABLE=['USDC','FDUSD','TUSD','USDP','DAI','EUR','USD1','USDE','BFUSD','XUSD','AEUR','EURI'];
 let coins=[],tab='Top',at='';
 const esc=t=>t.replace(/[&<>"]/g,'');
 function view(v){document.body.dataset.view=v;$('nm').setAttribute('aria-pressed',v==='markets');$('nc').setAttribute('aria-pressed',v==='chart');scrollTo(0,0);draw()}
 $('nm').onclick=()=>view('markets');$('nc').onclick=()=>view('chart');
-function list(){const q=$('filter').value.toUpperCase().trim();let a=coins;
+let picks=null,scanning=false,scanNote='';
+// runs the same rule and backtest on another coin, then puts the chart's data back
+function score(rows){const sD=D,sI=ind,sL=isLive;D=rows;isLive=true;compute();const i=lastClosed(),g=signal(i),r=g&&{n:g.n,act:g.act,why:g.why,floor:ind.ema[i],bt:backtest()};D=sD;ind=sI;isLive=sL;return r}
+async function scan(){if(scanning||!coins.length)return;scanning=true;picks=null;const tf=$('tf').value,set=coins.slice(0,40),out=[];let done=0,failed=0;
+for(let k=0;k<set.length;k+=5){await Promise.all(set.slice(k,k+5).map(async c=>{try{const r=await fetch(`https://data-api.binance.vision/api/v3/klines?symbol=${encodeURIComponent(c.b)}USDT&interval=${tf}&limit=500`);if(!r.ok)throw Error();
+const rows=(await r.json()).map(a=>({date:String(a[0]),o:+a[1],h:+a[2],l:+a[3],c:+a[4],v:+a[5]}));if(rows.length<100)return;const g=score(rows);if(g&&g.act==='BUY')out.push({...c,...g})}catch(e){failed++}done++}));
+scanNote=`Checking coins… ${Math.min(k+5,set.length)} of ${set.length}`;list()}
+picks=out.sort((x,y)=>y.n-x.n||y.vol-x.vol);scanning=false;
+scanNote=`${picks.length} coins show BUY on the ${tf} rule, from the ${set.length} most traded. Scanned ${new Date().toLocaleTimeString()}.${failed?` ${failed} could not be checked.`:''}`;list()}
+const pct=x=>(x>=0?'+':'')+x.toFixed(0)+'%';
+function showPicks(){$('mnote').textContent=scanNote||'Waiting for the coin list…';
+$('list').innerHTML=(scanning?'':'<div class="bar" style="margin:0 0 8px"><button data-scan>Scan again</button></div>')+'<p>A BUY here comes from a fixed rule on past prices. It is not a prediction or financial advice. Only risk money you can afford to lose.</p>'+
+(picks||[]).map(c=>`<button class="row" data-c="${esc(c.b)}" style="grid-template-columns:1fr auto"><span><b>${esc(c.b)} · BUY, score ${c.n}</b><small>${c.why.filter(w=>w[0]==='+'&&w[1]!=='0').map(w=>w.slice(4)).join(', ')}</small><small>Rule in the past: ${pct(c.bt.ret)} (holding: ${pct(c.bt.hold)}), worst fall ${c.bt.dd.toFixed(0)}%</small><small>Trend weakens below ${P(c.floor)}</small></span><span class="px">${P(c.p)}</span></button>`).join('')+
+(picks&&!picks.length?'<p>No coin passes the rule right now. Waiting is a valid choice.</p>':'')}
+function list(){const q=$('filter').value.toUpperCase().trim();let a=coins;if(tab==='Picks'&&!q)return showPicks();if(at)$('mnote').textContent=`${coins.length} coins from Binance. Change over 24 hours, updated ${at}.`;
 if(q)a=a.filter(c=>c.b.includes(q));else if(tab==='Meme')a=a.filter(c=>MEME.includes(c.b));else if(tab!=='Top')a=a.filter(c=>c.vol>1e6).sort((x,y)=>tab==='Gainers'?y.ch-x.ch:x.ch-y.ch);
 $('list').innerHTML=a.slice(0,100).map(c=>`<button class="row${c.b+'USDT'===shown?' on':''}" data-c="${esc(c.b)}"><span><b>${esc(c.b)}</b><small>Vol $${c.vol>=1e9?(c.vol/1e9).toFixed(1)+'B':(c.vol/1e6).toFixed(1)+'M'}</small></span><span class="px">${P(c.p)}</span><span class="chg${c.ch<0?' neg':''}">${c.ch>=0?'+':''}${c.ch.toFixed(2)}%</span></button>`).join('')||(coins.length?'<p>No coin matches.</p>':'')}
 async function market(){try{const r=await fetch('https://data-api.binance.vision/api/v3/ticker/24hr?type=MINI');if(!r.ok)throw Error();const j=await r.json();
 coins=j.filter(x=>x.symbol.endsWith('USDT')&&+x.quoteVolume>0&&Date.now()-x.closeTime<36e5).map(x=>({b:x.symbol.slice(0,-4),p:+x.lastPrice,ch:(x.lastPrice/x.openPrice-1)*100,vol:+x.quoteVolume})).filter(c=>!STABLE.includes(c.b)&&Number.isFinite(c.ch)).sort((x,y)=>y.vol-x.vol);
-at=new Date().toLocaleTimeString();$('mnote').textContent=`${coins.length} coins from Binance. Change over 24 hours, updated ${at}.`;
+at=new Date().toLocaleTimeString();if(tab==='Picks'&&!picks&&!scanning)setTimeout(scan);$('mnote').textContent=`${coins.length} coins from Binance. Change over 24 hours, updated ${at}.`;
 $('coins').innerHTML=coins.map(c=>`<option value="${esc(c.b)}">`).join('');list()}
 catch(e){$('mnote').textContent=at?'Update failed. Prices are from '+at+'.':'Could not load the coin list. Check your connection; it retries every 30 seconds.'}}
-$('list').onclick=e=>{const b=e.target.closest('[data-c]');if(!b)return;$('sym').value=b.dataset.c;view('chart');live()};
+$('list').onclick=e=>{if(e.target.closest('[data-scan]'))return scan();const b=e.target.closest('[data-c]');if(!b)return;$('sym').value=b.dataset.c;view('chart');live()};
 $('filter').oninput=list;
-for(const n of['Top','Gainers','Losers','Meme']){const b=document.createElement('button');b.textContent=n;b.setAttribute('aria-pressed',n===tab);b.onclick=()=>{tab=n;$('filter').value='';[...$('tabs').children].forEach(c=>c.setAttribute('aria-pressed',c===b));list()};$('tabs').append(b)}
+for(const n of['Picks','Top','Gainers','Losers','Meme']){const b=document.createElement('button');b.textContent=n;b.setAttribute('aria-pressed',n===tab);b.onclick=()=>{tab=n;$('filter').value='';[...$('tabs').children].forEach(c=>c.setAttribute('aria-pressed',c===b));list();if(n==='Picks'&&!picks)scan()};$('tabs').append(b)}
 setInterval(()=>{if(!document.hidden)market()},30000);
 load(sample());live();market();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
