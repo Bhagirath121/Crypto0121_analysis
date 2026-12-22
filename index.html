@@ -13,7 +13,7 @@
 body{background:var(--bg);color:var(--fg);font-family:var(--sans);padding:16px;max-width:960px;margin:auto}
 h1{font-size:22px;margin:0}p{color:var(--mut);margin:4px 0 12px}
 .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
-button,select,.file{font:inherit;background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:7px 12px;cursor:pointer}
+button,select,input:not([type=file]),.file{font:inherit;background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:7px 12px;cursor:pointer}
 button[aria-pressed="true"]{border-color:var(--a);color:var(--a)}
 input[type=file]{max-width:100%}
 #read{font:12px var(--mono);min-height:34px;color:var(--mut)}
@@ -31,14 +31,15 @@ canvas{display:block;width:100%;background:var(--panel);border:1px solid var(--l
 <body>
 <h1>Chart Desk</h1>
 <p id="src">Showing made-up sample data, not a real market.</p>
-<div class="bar"><select id="sym" aria-label="Coin"><option>BTCUSDT</option><option>ETHUSDT</option><option>SOLUSDT</option><option>BNBUSDT</option><option>XRPUSDT</option><option>DOGEUSDT</option></select>
+<div class="bar"><input id="sym" list="coins" value="BTC" aria-label="Coin, for example BTC or PEPE" placeholder="Coin e.g. PEPE" autocapitalize="characters" autocomplete="off" spellcheck="false" size="10"><datalist id="coins"><option value="BTC"><option value="ETH"><option value="SOL"></datalist>
 <select id="tf" aria-label="Timeframe"><option>15m</option><option>1h</option><option>4h</option><option selected>1d</option><option>1w</option></select>
-<button id="go">Refresh</button></div>
+<button id="go">Show</button></div>
 <div class="bar"><label class="file">Load CSV <input type="file" id="f" accept=".csv,text/csv"></label></div>
 <p>CSV header: date,open,high,low,close,volume (oldest or newest first; dates as YYYY-MM-DD).</p>
 <div id="msg" role="alert"></div>
 <div class="bar" id="rng"></div>
 <div class="bar"><button id="sma" aria-pressed="true">SMA 20</button><button id="ema" aria-pressed="true">EMA 50</button></div>
+<div class="t" id="an" style="margin-bottom:8px"></div>
 <div id="read"></div>
 <canvas id="price" height="320"></canvas>
 <canvas id="vol" height="70"></canvas>
@@ -49,7 +50,7 @@ canvas{display:block;width:100%;background:var(--panel);border:1px solid var(--l
 <script>
 const $=id=>document.getElementById(id);
 let D=[],N=120,hover=null,show={sma:1,ema:1},ind={};
-const P=v=>v.toFixed(v<10?4:2);
+const P=v=>v>=10?v.toFixed(2):v>=.01?v.toFixed(4):v.toPrecision(4);
 function sample(){let s=7,r=()=>(s=(s*16807)%2147483647)/2147483647,p=100,o=[],d=new Date(Date.UTC(2025,0,1));
 while(o.length<320){d.setUTCDate(d.getUTCDate()+1);if(d.getUTCDay()%6==0)continue;
 const op=p*(1+(r()-.5)*.01),c=op*(1+(r()-.485)*.035);o.push({date:d.toISOString().slice(0,10),o:op,c,h:Math.max(op,c)*(1+r()*.012),l:Math.min(op,c)*(1-r()*.012),v:Math.round(5e5+r()*1e6)});p=c}return o}
@@ -66,10 +67,10 @@ return{ret:(eq-1)*100,hold:(D[D.length-1].c/D[0].c-1)*100,trades}}
 const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 function pane(id,label,lo,hi,fn){const cv=$(id),W=cv.clientWidth,H=+cv.dataset.h||(cv.dataset.h=cv.height,+cv.dataset.h),r=devicePixelRatio||1;
 cv.width=W*r;cv.height=H*r;cv.style.height=H+'px';const x=cv.getContext('2d');x.scale(r,r);
-const n=Math.min(N,D.length),start=D.length-n,pw=W-52,step=pw/n;if(hi==lo){hi++;lo--}
+const n=Math.min(N,D.length),start=D.length-n,pw=W-52,step=pw/n;if(hi==lo){const d=Math.abs(hi)*.01||1;hi+=d;lo-=d}
 const X=i=>(i-start+.5)*step,Y=v=>16+(hi-v)/(hi-lo)*(H-22);
 x.font='11px monospace';x.strokeStyle=css('--line');x.fillStyle=css('--mut');
-for(let k=0;k<=2;k++){const v=lo+(hi-lo)*k/2;x.beginPath();x.moveTo(0,Y(v));x.lineTo(pw,Y(v));x.stroke();x.fillText(Math.abs(v)>=1e5?(v/1e6).toFixed(1)+'M':v.toFixed(Math.abs(v)<1?4:Math.abs(v)<10?2:0),pw+4,Y(v)+4)}
+for(let k=0;k<=2;k++){const v=lo+(hi-lo)*k/2;x.beginPath();x.moveTo(0,Y(v));x.lineTo(pw,Y(v));x.stroke();x.fillText(Math.abs(v)>=1e5?(v/1e6).toFixed(1)+'M':v&&Math.abs(v)<.01?v.toPrecision(2):v.toFixed(Math.abs(v)<1?4:Math.abs(v)<10?2:0),pw+4,Y(v)+4)}
 x.fillText(label,4,11);fn(x,X,Y,start,step);
 if(hover!=null){x.strokeStyle=css('--mut');x.beginPath();x.moveTo(X(hover),0);x.lineTo(X(hover),H);x.stroke()}}
 function line(x,X,Y,a,start,col){x.strokeStyle=css(col);x.lineWidth=1.5;x.beginPath();let on=false;
@@ -87,31 +88,43 @@ const i=hover??D.length-1,d=D[i];$('read').textContent=`${d.date}  O ${P(d.o)}  
 function tiles(){const i=D.length-1,R=ind.rsi[i],b=backtest(),f=x=>(x>=0?'+':'')+x.toFixed(1)+'%',na='Not enough data';
 const T=[['Trend (SMA 20 vs EMA 50)',ind.ema[i]==null?na:ind.sma[i]>ind.ema[i]?'Up':'Down'],['RSI',R==null?na:R.toFixed(0)+(R>70?' high':R<30?' low':' neutral')],['MACD vs signal',ind.sig[i]==null?na:ind.m[i]>ind.sig[i]?'Above':'Below'],['Support / resistance (20)',P(Math.min(...D.slice(-20).map(d=>d.l)))+' / '+P(Math.max(...D.slice(-20).map(d=>d.h)))],['Crossover backtest',ind.ema[i]==null?na:f(b.ret)],['Buy and hold',f(b.hold)],['Backtest entries',b.trades],['Bars loaded',D.length]];
 $('tiles').innerHTML=T.map(([a,v])=>`<div class="t"><span>${a}</span><b>${v}</b></div>`).join('')}
-function load(rows){D=rows;hover=null;compute();tiles();draw()}
+function analyse(){const i=D.length-1,c=D[i].c,L=[],s=ind.sma[i],e=ind.ema[i],R=ind.rsi[i];
+if(i>0){const ch=(c/D[i-1].c-1)*100;L.push(`Price ${P(c)}, ${ch>=0?'up':'down'} ${Math.abs(ch).toFixed(2)}% from the previous candle close.`)}
+if(e!=null)L.push(c>s&&s>e?'Trend: upward. Price is above the SMA 20, which is above the EMA 50.':c<s&&s<e?'Trend: downward. Price is below the SMA 20, which is below the EMA 50.':'Trend: mixed. Price and the two averages do not agree.');
+if(R!=null)L.push(`RSI ${R.toFixed(0)}: `+(R>70?'high, the recent rise has been strong and may be stretched.':R<30?'low, the recent fall has been strong and may be stretched.':'in the middle range.'));
+if(ind.sig[i]!=null)L.push(ind.m[i]>ind.sig[i]?'Momentum: MACD is above its signal line.':'Momentum: MACD is below its signal line.');
+if(i>=20){const q=D.slice(i-20,i),hi=Math.max(...q.map(d=>d.h)),lo=Math.min(...q.map(d=>d.l)),avg=q.reduce((a,d)=>a+d.v,0)/20;
+L.push(c>hi?`Price is above the previous 20-candle high of ${P(hi)}.`:c<lo?`Price is below the previous 20-candle low of ${P(lo)}.`:`Previous 20-candle range: ${P(lo)} to ${P(hi)}.`);
+if(avg)L.push(`Latest candle volume is ${(D[i].v/avg).toFixed(1)} times the 20-candle average.`)}
+if(e==null)L.push('This coin has too little history for a full trend reading on this timeframe.');
+$('an').innerHTML='<span>Analysis (describes past prices, not advice)</span>'+L.map(t=>`<div style="margin-top:6px">${t}</div>`).join('')}
+function load(rows){D=rows;hover=null;compute();tiles();analyse();draw()}
 function parse(t){const L=t.replace(/^\uFEFF/,'').trim().split(/\r?\n/),split=l=>(l.match(/("[^"]*"|[^,]*)(,|$)/g)||[]).map(s=>s.replace(/,$/,'').replace(/"/g,'').trim());
 const h=split(L[0]).map(s=>s.toLowerCase()),k=['date','open','high','low','close','volume'].map(n=>h.indexOf(n));
 if(k.slice(0,5).some(x=>x<0))throw Error('The first line needs these columns: date, open, high, low, close.');
 const num=s=>s?Number(s.replace(/,/g,'')):NaN;
 const rows=L.slice(1).map(l=>{const c=split(l);return{date:c[k[0]],o:num(c[k[1]]),h:num(c[k[2]]),l:num(c[k[3]]),c:num(c[k[4]]),v:num(c[k[5]])||0}}).filter(d=>[d.o,d.h,d.l,d.c].every(Number.isFinite));
 if(rows.length<2)throw Error('No usable price rows found.');return rows.sort((a,b)=>a.date.localeCompare(b.date))}
-$('f').onchange=async e=>{const file=e.target.files[0];if(!file)return;try{const rows=parse(await file.text());$('msg').textContent='';$('src').textContent='Showing '+file.name;load(rows)}catch(err){$('msg').textContent=err.message}};
+$('f').onchange=async e=>{const file=e.target.files[0];if(!file)return;try{const rows=parse(await file.text());req++;isLive=false;$('msg').textContent='';$('src').textContent='Showing '+file.name;load(rows)}catch(err){$('msg').textContent=err.message}};
 for(const[n,l]of[[60,'60 bars'],[120,'120 bars'],[250,'250 bars'],[1e9,'All']]){const b=document.createElement('button');b.textContent=l;b.setAttribute('aria-pressed',n==N);b.onclick=()=>{N=n;hover=null;[...$('rng').children].forEach(c=>c.setAttribute('aria-pressed',c==b));draw()};$('rng').append(b)}
 for(const k of['sma','ema'])$(k).onclick=()=>{show[k]^=1;$(k).setAttribute('aria-pressed',!!show[k]);draw()};
 for(const id of['price','vol','rsi','macd'])$(id).onpointermove=$(id).onpointerdown=e=>{const r=e.currentTarget.getBoundingClientRect(),n=Math.min(N,D.length),i=Math.floor((e.clientX-r.left)/((r.width-52)/n));hover=D.length-n+Math.max(0,Math.min(n-1,i));draw()};
 addEventListener('resize',draw);matchMedia('(prefers-color-scheme: dark)').addEventListener('change',draw);
 new MutationObserver(draw).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
-let req=0;
+let isLive=false,req=0,shown='BTCUSDT';
+function typed(){let t=$('sym').value.toUpperCase().replace(/[^\p{L}\p{N}]/gu,'');if(!t)return'';return t.length>4&&t.endsWith('USDT')?t:t+'USDT'}
+fetch('https://data-api.binance.vision/api/v3/exchangeInfo?permissions=SPOT').then(r=>r.json()).then(j=>{$('coins').innerHTML=j.symbols.filter(x=>x.quoteAsset==='USDT'&&x.status==='TRADING').map(x=>`<option value="${x.baseAsset}">`).join('')}).catch(()=>{});
 const refresh=()=>live(true);
-async function live(quiet){quiet=quiet===true;const id=++req,sym=$('sym').value,tf=$('tf').value;if(!quiet){$('msg').textContent='';$('src').textContent='Loading '+sym+'…'}
-try{const r=await fetch(`https://data-api.binance.vision/api/v3/klines?symbol=${sym}&interval=${tf}&limit=500`);if(!r.ok)throw Error('HTTP '+r.status);
-const k=await r.json();if(id!==req)return;
+async function live(quiet){quiet=quiet===true;const id=++req,sym=quiet?shown:typed()||shown,tf=$('tf').value;if(!quiet){$('msg').textContent='';$('src').textContent='Loading '+sym+'…'}
+try{const r=await fetch(`https://data-api.binance.vision/api/v3/klines?symbol=${sym}&interval=${tf}&limit=500`);if(r.status===400)throw Error('not found');if(!r.ok)throw Error('HTTP '+r.status);
+const k=await r.json();if(id!==req)return;shown=sym;isLive=true;
 const at=hover;load(k.map(a=>({date:new Date(a[0]).toISOString().slice(0,16).replace('T',' '),o:+a[1],h:+a[2],l:+a[3],c:+a[4],v:+a[5]})));if(quiet&&at!=null){hover=at;draw()}$('msg').textContent='';
 $('src').textContent=`${sym} ${tf} from Binance, fetched ${new Date().toLocaleTimeString()}. Candle times are UTC; the last candle is still forming.`}
-catch(e){if(id!==req)return;if(quiet){$('msg').textContent='Update failed. Prices shown may be old.';return}load(sample());$('src').textContent='Showing made-up sample data, not a real market.';$('msg').textContent='Could not get live prices ('+e.message+'). Check your connection and tap Refresh.'}}
-$('go').onclick=$('sym').onchange=$('tf').onchange=live;
+catch(e){if(id!==req)return;if(e.message==='not found'){$('msg').textContent=sym+' was not found on Binance. Check the coin code.';$('src').textContent=isLive?'Still showing '+shown+' from Binance.':'Showing made-up sample data, not a real market.';return}if(quiet){$('msg').textContent='Update failed. Prices shown may be old.';return}isLive=false;load(sample());$('src').textContent='Showing made-up sample data, not a real market.';$('msg').textContent='Could not get live prices ('+e.message+'). Check your connection and tap Refresh.'}}
+$('go').onclick=$('sym').onchange=$('tf').onchange=()=>live();$('sym').onkeydown=e=>{if(e.key==='Enter')live()};$('sym').onfocus=e=>e.target.select();
 load(sample());live();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
-setInterval(()=>{if(!document.hidden&&$('src').textContent.includes('from Binance'))refresh()},30000);
+setInterval(()=>{if(!document.hidden&&isLive)refresh()},30000);
 </script>
 </body>
 </html>
