@@ -39,6 +39,7 @@ canvas{display:block;width:100%;background:var(--panel);border:1px solid var(--l
 <div id="msg" role="alert"></div>
 <div class="bar" id="rng"></div>
 <div class="bar"><button id="sma" aria-pressed="true">SMA 20</button><button id="ema" aria-pressed="true">EMA 50</button></div>
+<div class="t" id="sig" style="margin-bottom:8px"></div>
 <div class="t" id="an" style="margin-bottom:8px"></div>
 <div id="read"></div>
 <canvas id="price" height="320"></canvas>
@@ -61,9 +62,10 @@ if(i<=n){g+=u/n;l+=w/n;if(i<n)return null}else{g=(g*(n-1)+u)/n;l=(l*(n-1)+w)/n}r
 function compute(){const c=D.map(d=>d.c),a=ema(c,12),b=ema(c,26),m=c.map((_,i)=>b[i]==null?null:a[i]-b[i]);
 const first=m.findIndex(x=>x!=null),sg=first<0?[]:ema(m.slice(first),9),sig=m.map((_,i)=>first<0||i<first?null:sg[i-first]);
 ind={sma:sma(c,20),ema:ema(c,50),rsi:rsi(c),m,sig}}
-function backtest(){let eq=1,pos=false,trades=0,entry;for(let i=1;i<D.length;i++){if(pos)eq*=D[i].c/D[i-1].c;
-const f=ind.sma[i],s=ind.ema[i];if(f==null||s==null)continue;const want=f>s;if(want!==pos)eq*=.999;if(want&&!pos)trades++;pos=want}
-return{ret:(eq-1)*100,hold:(D[D.length-1].c/D[0].c-1)*100,trades}}
+function backtest(){let eq=1,peak=1,dd=0,pos=false,trades=0;for(let i=1;i<=lastClosed();i++){if(pos)eq*=D[i].c/D[i-1].c;
+const g=signal(i);if(g){if(!pos&&g.act==='BUY'){pos=true;trades++;eq*=.999}else if(pos&&g.act==='SELL'){pos=false;eq*=.999}}
+peak=Math.max(peak,eq);dd=Math.max(dd,1-eq/peak)}
+const end=D[Math.max(0,lastClosed())].c;return{ret:(eq-1)*100,hold:(end/D[0].c-1)*100,trades,dd:dd*100}}
 const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 function pane(id,label,lo,hi,fn){const cv=$(id),W=cv.clientWidth,H=+cv.dataset.h||(cv.dataset.h=cv.height,+cv.dataset.h),r=devicePixelRatio||1;
 cv.width=W*r;cv.height=H*r;cv.style.height=H+'px';const x=cv.getContext('2d');x.scale(r,r);
@@ -86,8 +88,20 @@ const mv=[...ind.m.slice(s),...ind.sig.slice(s)].filter(z=>z!=null);
 pane('macd','MACD 12 26 9',Math.min(0,...mv),Math.max(0,...mv),(x,X,Y,st,step)=>{for(let i=st;i<D.length;i++)if(ind.sig[i]!=null)bar(x,X,Y,i,step,0,ind.m[i]-ind.sig[i],ind.m[i]>=ind.sig[i]?'--up':'--down');line(x,X,Y,ind.m,st,'--a');line(x,X,Y,ind.sig,st,'--b')});
 const i=hover??D.length-1,d=D[i];$('read').textContent=`${d.date}  O ${P(d.o)}  H ${P(d.h)}  L ${P(d.l)}  C ${P(d.c)}  Vol ${d.v.toLocaleString()}`}
 function tiles(){const i=D.length-1,R=ind.rsi[i],b=backtest(),f=x=>(x>=0?'+':'')+x.toFixed(1)+'%',na='Not enough data';
-const T=[['Trend (SMA 20 vs EMA 50)',ind.ema[i]==null?na:ind.sma[i]>ind.ema[i]?'Up':'Down'],['RSI',R==null?na:R.toFixed(0)+(R>70?' high':R<30?' low':' neutral')],['MACD vs signal',ind.sig[i]==null?na:ind.m[i]>ind.sig[i]?'Above':'Below'],['Support / resistance (20)',P(Math.min(...D.slice(-20).map(d=>d.l)))+' / '+P(Math.max(...D.slice(-20).map(d=>d.h)))],['Crossover backtest',ind.ema[i]==null?na:f(b.ret)],['Buy and hold',f(b.hold)],['Backtest entries',b.trades],['Bars loaded',D.length]];
+const T=[['Trend (SMA 20 vs EMA 50)',ind.ema[i]==null?na:ind.sma[i]>ind.ema[i]?'Up':'Down'],['RSI',R==null?na:R.toFixed(0)+(R>70?' high':R<30?' low':' neutral')],['MACD vs signal',ind.sig[i]==null?na:ind.m[i]>ind.sig[i]?'Above':'Below'],['Support / resistance (20)',P(Math.min(...D.slice(-20).map(d=>d.l)))+' / '+P(Math.max(...D.slice(-20).map(d=>d.h)))],['Signal rule, past result',ind.ema[i]==null?na:f(b.ret)],['Buy and hold',f(b.hold)],['Signal rule buys',b.trades],['Worst fall (rule)',b.dd.toFixed(1)+'%']];
 $('tiles').innerHTML=T.map(([a,v])=>`<div class="t"><span>${a}</span><b>${v}</b></div>`).join('')}
+function signal(i){const c=D[i].c,sm=ind.sma[i],e=ind.ema[i],R=ind.rsi[i],g=ind.sig[i];if(sm==null||e==null||R==null||g==null)return null;
+let n=0;const why=[],add=(p,t)=>{n+=p;why.push(`${p>0?'+':''}${p}  ${t}`)};
+if(c>sm&&sm>e)add(2,'Upward trend');else if(c<sm&&sm<e)add(-2,'Downward trend');else add(0,'Trend is mixed');
+if(ind.m[i]>g)add(1,'MACD above its signal line');else add(-1,'MACD below its signal line');
+if(R>70)add(-1,'RSI above 70, price may be stretched');else if(R<30)add(1,'RSI below 30, price may be oversold');else add(0,'RSI in the middle range');
+return{n,why,act:n>=2?'BUY':n<=-2?'SELL':'WAIT'}}
+// a live last candle is still forming, so the signal uses the last closed one
+const lastClosed=()=>D.length-(isLive?2:1);
+function showSignal(){const i=lastClosed(),g=i<0?null:signal(i);
+if(!g){$('sig').innerHTML='<span>Signal</span><b>Not enough history</b>';return}
+const col=g.act==='BUY'?'--up':g.act==='SELL'?'--down':'--mut';
+$('sig').innerHTML=`<span>${isLive?shown:'Sample or file data'}: signal from the candle of ${D[i].date} (UTC if live)</span><b style="font-size:28px;color:var(${col})">${g.act}</b><div style="margin:4px 0">Score ${g.n} (2 or more is BUY, -2 or less is SELL)</div>${g.why.map(t=>`<div>${t}</div>`).join('')}<span style="margin-top:6px">A fixed rule on past prices. It can be wrong and is not financial advice.</span>`}
 function analyse(){const i=D.length-1,c=D[i].c,L=[],s=ind.sma[i],e=ind.ema[i],R=ind.rsi[i];
 if(i>0){const ch=(c/D[i-1].c-1)*100;L.push(`Price ${P(c)}, ${ch>=0?'up':'down'} ${Math.abs(ch).toFixed(2)}% from the previous candle close.`)}
 if(e!=null)L.push(c>s&&s>e?'Trend: upward. Price is above the SMA 20, which is above the EMA 50.':c<s&&s<e?'Trend: downward. Price is below the SMA 20, which is below the EMA 50.':'Trend: mixed. Price and the two averages do not agree.');
@@ -98,7 +112,7 @@ L.push(c>hi?`Price is above the previous 20-candle high of ${P(hi)}.`:c<lo?`Pric
 if(avg)L.push(`Latest candle volume is ${(D[i].v/avg).toFixed(1)} times the 20-candle average.`)}
 if(e==null)L.push('This coin has too little history for a full trend reading on this timeframe.');
 $('an').innerHTML='<span>Analysis (describes past prices, not advice)</span>'+L.map(t=>`<div style="margin-top:6px">${t}</div>`).join('')}
-function load(rows){D=rows;hover=null;compute();tiles();analyse();draw()}
+function load(rows){D=rows;hover=null;compute();tiles();showSignal();analyse();draw()}
 function parse(t){const L=t.replace(/^\uFEFF/,'').trim().split(/\r?\n/),split=l=>(l.match(/("[^"]*"|[^,]*)(,|$)/g)||[]).map(s=>s.replace(/,$/,'').replace(/"/g,'').trim());
 const h=split(L[0]).map(s=>s.toLowerCase()),k=['date','open','high','low','close','volume'].map(n=>h.indexOf(n));
 if(k.slice(0,5).some(x=>x<0))throw Error('The first line needs these columns: date, open, high, low, close.');
@@ -118,7 +132,7 @@ const refresh=()=>live(true);
 async function live(quiet){quiet=quiet===true;const id=++req,sym=quiet?shown:typed()||shown,tf=$('tf').value;if(!quiet){$('msg').textContent='';$('src').textContent='Loading '+sym+'…'}
 try{const r=await fetch(`https://data-api.binance.vision/api/v3/klines?symbol=${sym}&interval=${tf}&limit=500`);if(r.status===400)throw Error('not found');if(!r.ok)throw Error('HTTP '+r.status);
 const k=await r.json();if(id!==req)return;shown=sym;isLive=true;
-const at=hover;load(k.map(a=>({date:new Date(a[0]).toISOString().slice(0,16).replace('T',' '),o:+a[1],h:+a[2],l:+a[3],c:+a[4],v:+a[5]})));if(quiet&&at!=null){hover=at;draw()}$('msg').textContent='';
+isLive=true;const at=hover;load(k.map(a=>({date:new Date(a[0]).toISOString().slice(0,16).replace('T',' '),o:+a[1],h:+a[2],l:+a[3],c:+a[4],v:+a[5]})));if(quiet&&at!=null){hover=at;draw()}$('msg').textContent='';
 $('src').textContent=`${sym} ${tf} from Binance, fetched ${new Date().toLocaleTimeString()}. Candle times are UTC; the last candle is still forming.`}
 catch(e){if(id!==req)return;if(e.message==='not found'){$('msg').textContent=sym+' was not found on Binance. Check the coin code.';$('src').textContent=isLive?'Still showing '+shown+' from Binance.':'Showing made-up sample data, not a real market.';return}if(quiet){$('msg').textContent='Update failed. Prices shown may be old.';return}isLive=false;load(sample());$('src').textContent='Showing made-up sample data, not a real market.';$('msg').textContent='Could not get live prices ('+e.message+'). Check your connection and tap Refresh.'}}
 $('go').onclick=$('sym').onchange=$('tf').onchange=()=>live();$('sym').onkeydown=e=>{if(e.key==='Enter')live()};$('sym').onfocus=e=>e.target.select();
